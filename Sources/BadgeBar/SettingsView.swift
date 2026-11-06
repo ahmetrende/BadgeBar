@@ -17,19 +17,32 @@ struct SettingsView: View {
     }
 }
 
+// MARK: - View-local state without `@State`
+
+/// Holds one piece of view-local state. Used instead of `@State`, which is a
+/// SwiftUI macro since the macOS 27 SDK: its compiler plugin ships only with
+/// Xcode, so `@State` does not compile with the Command Line Tools alone.
+/// `@StateObject` is a plain property wrapper and needs no plugin.
+@MainActor
+private final class StateBox<Value>: ObservableObject {
+    @Published var value: Value
+    init(_ value: Value) { self.value = value }
+}
+
 // MARK: - Apps tab
 
 private struct AppsTab: View {
     @Bindable var store: AppStore
-    @State private var installed = InstalledApps()
-    @State private var search = ""
+    @StateObject private var installed = InstalledApps()
+    @StateObject private var search = StateBox("")
 
     private var filteredApps: [AppInfo] {
         let sorted = installed.apps.sorted {
             $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
         }
-        guard !search.isEmpty else { return sorted }
-        return sorted.filter { $0.name.localizedCaseInsensitiveContains(search) }
+        let query = search.value
+        guard !query.isEmpty else { return sorted }
+        return sorted.filter { $0.name.localizedCaseInsensitiveContains(query) }
     }
 
     var body: some View {
@@ -102,7 +115,7 @@ private struct AppsTab: View {
     private var searchField: some View {
         HStack {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-            TextField(L.t("Search apps…"), text: $search)
+            TextField(L.t("Search apps…"), text: $search.value)
                 .textFieldStyle(.plain)
         }
         .padding(8)
@@ -116,8 +129,8 @@ private struct AppsTab: View {
 // MARK: - Settings tab
 
 private struct PreferencesTab: View {
-    @State private var launchAtLogin = LaunchAtLogin.isEnabled
-    @State private var accessibilityTrusted = Accessibility.isTrusted
+    @StateObject private var launchAtLogin = StateBox(LaunchAtLogin.isEnabled)
+    @StateObject private var accessibilityTrusted = StateBox(Accessibility.isTrusted)
 
     @AppStorage(SettingsKeys.showCount) private var showCount = true
     @AppStorage(SettingsKeys.hideWhenNoBadge) private var hideWhenNoBadge = false
@@ -173,10 +186,10 @@ private struct PreferencesTab: View {
             }
 
             Section(L.t("General")) {
-                Toggle(L.t("Launch BadgeBar at login"), isOn: $launchAtLogin)
-                    .onChange(of: launchAtLogin) { _, newValue in
+                Toggle(L.t("Launch BadgeBar at login"), isOn: $launchAtLogin.value)
+                    .onChange(of: launchAtLogin.value) { _, newValue in
                         if !LaunchAtLogin.set(newValue) {
-                            launchAtLogin = LaunchAtLogin.isEnabled
+                            launchAtLogin.value = LaunchAtLogin.isEnabled
                         }
                     }
                 Picker(L.t("Poll interval"), selection: $pollInterval) {
@@ -188,18 +201,18 @@ private struct PreferencesTab: View {
 
             Section(L.t("Permissions")) {
                 HStack {
-                    Image(systemName: accessibilityTrusted ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                        .foregroundStyle(accessibilityTrusted ? .green : .orange)
+                    Image(systemName: accessibilityTrusted.value ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                        .foregroundStyle(accessibilityTrusted.value ? .green : .orange)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(L.t("Accessibility access"))
-                        Text(accessibilityTrusted
+                        Text(accessibilityTrusted.value
                              ? L.t("Granted — badges can be read from the Dock.")
                              : L.t("Required to read badges from the Dock."))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Button(L.t("Open Settings")) { openAccessibilitySettings() }
+                    Button(L.t("Open Settings")) { Accessibility.openSettings() }
                 }
             }
 
@@ -208,7 +221,7 @@ private struct PreferencesTab: View {
                     Text(version).foregroundStyle(.secondary)
                 }
                 HStack {
-                    Button(L.t("Check for Updates…")) { checkForUpdates() }
+                    Button(L.t("Check for Updates…")) { UpdateChecker.checkAndPresent() }
                     Spacer()
                     Button(L.t("Quit BadgeBar")) { NSApp.terminate(nil) }
                 }
@@ -216,41 +229,8 @@ private struct PreferencesTab: View {
         }
         .formStyle(.grouped)
         .onAppear {
-            accessibilityTrusted = Accessibility.isTrusted
-            launchAtLogin = LaunchAtLogin.isEnabled
-        }
-    }
-
-    private func openAccessibilitySettings() {
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
-            NSWorkspace.shared.open(url)
-        }
-    }
-
-    private func checkForUpdates() {
-        Task {
-            let result = await UpdateChecker.check()
-            NSApp.activate(ignoringOtherApps: true)
-            let alert = NSAlert()
-            if let result {
-                if result.hasUpdate {
-                    alert.messageText = L.t("Update available")
-                    alert.informativeText = "BadgeBar \(result.latest)  (\(result.current))"
-                    alert.addButton(withTitle: L.t("Download"))
-                    alert.addButton(withTitle: L.t("Later"))
-                    if alert.runModal() == .alertFirstButtonReturn {
-                        NSWorkspace.shared.open(result.url)
-                    }
-                    return
-                }
-                alert.messageText = L.t("You're up to date")
-                alert.informativeText = L.t("BadgeBar %@ is the latest version.", result.current)
-            } else {
-                alert.messageText = L.t("Couldn't check for updates")
-                alert.informativeText = L.t("Please try again later.")
-            }
-            alert.addButton(withTitle: L.t("OK"))
-            alert.runModal()
+            accessibilityTrusted.value = Accessibility.isTrusted
+            launchAtLogin.value = LaunchAtLogin.isEnabled
         }
     }
 }

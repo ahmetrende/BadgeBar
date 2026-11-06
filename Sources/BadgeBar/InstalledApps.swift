@@ -34,15 +34,18 @@ struct AppInfo: Identifiable, Hashable {
 }
 
 /// Discovers installed applications via Spotlight metadata.
-@Observable
+/// An `ObservableObject` (not `@Observable`) so the settings view can own it
+/// with `@StateObject` — see `StateBox` in SettingsView.swift for why.
 @MainActor
-final class InstalledApps {
-    private(set) var apps: [AppInfo] = []
+final class InstalledApps: ObservableObject {
+    @Published private(set) var apps: [AppInfo] = []
 
-    @ObservationIgnored private let query = NSMetadataQuery()
+    // `nonisolated(unsafe)` so `deinit` (not main-actor isolated under Swift 6)
+    // can stop a query that is still gathering. Safe in practice: SwiftUI
+    // releases this `@StateObject` on the main thread, where the query started.
+    nonisolated(unsafe) private let query = NSMetadataQuery()
 
     deinit {
-        NotificationCenter.default.removeObserver(self)
         query.stop()
     }
 

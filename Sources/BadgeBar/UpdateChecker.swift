@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 /// Checks GitHub Releases for a newer version. No dependency, no background
 /// polling — only runs when the user picks "Check for Updates…".
@@ -33,6 +33,48 @@ enum UpdateChecker {
                       latest: latest,
                       hasUpdate: isNewer(latest, than: currentVersion),
                       url: page)
+    }
+
+    /// Checks GitHub, then shows the result in a modal alert. Shared by the
+    /// menu-bar menus and the Settings window.
+    @MainActor
+    static func checkAndPresent() {
+        Task { @MainActor in
+            present(await check())
+        }
+    }
+
+    @MainActor
+    private static func present(_ result: Result?) {
+        NSApp.activate()
+        let alert = NSAlert()
+        // The check waits on the network, so the user may be in another app
+        // by now and macOS may decline our activation. Float the alert so it
+        // is never hidden behind other windows.
+        alert.window.level = .floating
+
+        guard let result else {
+            alert.messageText = L.t("Couldn't check for updates")
+            alert.informativeText = L.t("Please try again later.")
+            alert.addButton(withTitle: L.t("OK"))
+            alert.runModal()
+            return
+        }
+
+        if result.hasUpdate {
+            alert.messageText = L.t("Update available")
+            alert.informativeText = "BadgeBar \(result.latest)  (\(result.current))"
+            alert.addButton(withTitle: L.t("Download"))
+            alert.addButton(withTitle: L.t("Later"))
+            if alert.runModal() == .alertFirstButtonReturn {
+                NSWorkspace.shared.open(result.url)
+            }
+        } else {
+            alert.messageText = L.t("You're up to date")
+            alert.informativeText = L.t("BadgeBar %@ is the latest version.", result.current)
+            alert.addButton(withTitle: L.t("OK"))
+            alert.runModal()
+        }
     }
 
     /// Compares dotted numeric versions (e.g. "1.0.10" > "1.0.9").

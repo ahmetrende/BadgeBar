@@ -63,7 +63,9 @@ open BadgeBar.app
 ```
 
 `build.sh` compiles the package, assembles `BadgeBar.app`, and code-signs it.
-Run `./setup-signing.sh` once to create a stable self-signed identity — then
+Build output goes to `~/Library/Caches/BadgeBar/build` (override with
+`BADGEBAR_BUILD_DIR`), not `.build/`, so a repo in a synced folder (Google
+Drive, iCloud) stays clean. Run `./setup-signing.sh` once to create a stable self-signed identity — then
 the Accessibility grant survives rebuilds. Without it, `build.sh` falls back to
 ad-hoc signing. The package also opens directly in Xcode (open `Package.swift`).
 
@@ -164,7 +166,7 @@ install.
 ## Project layout
 
 ```
-Package.swift                  SwiftPM manifest (macOS 14+, Swift language mode 5)
+Package.swift                  SwiftPM manifest (macOS 14+, Swift language mode 6)
 Info.plist                     Bundle metadata (LSUIElement agent app)
 build.sh / run.sh              CLI build + sign + launch
 make-dmg.sh                    Package BadgeBar.dmg for distribution
@@ -194,9 +196,22 @@ edit. No Xcode required to build the app (though `Package.swift` opens in Xcode
 too).
 
 Unit tests cover the pure logic (badge-change detection, version comparison,
-model persistence). Run them with `swift test` — this needs XCTest, which ships
-with Xcode, so it runs in CI (GitHub Actions, `.github/workflows/ci.yml`) even
-if your local machine only has the Command Line Tools.
+model persistence) and badge-icon rendering. They use Swift Testing, which
+ships with the Command Line Tools, so `./test.sh` runs them locally without
+Xcode.
+CI runs them too (GitHub Actions, `.github/workflows/ci.yml`).
+
+To check what BadgeBar can read from the Dock (useful in a bug report, or on a
+new macOS release), run:
+
+```sh
+open -n --stdout /tmp/badgebar.txt BadgeBar.app --args --diagnose
+cat /tmp/badgebar.txt
+```
+
+It prints the Accessibility state and every Dock tile with its badge, then
+exits. Launch it with `open` as shown: that way macOS applies BadgeBar's own
+Accessibility grant.
 
 ## License
 

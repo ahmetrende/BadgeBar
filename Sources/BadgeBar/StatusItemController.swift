@@ -17,10 +17,11 @@ final class StatusItemController: NSObject {
     private var orderedIds: [String] = []                  // creation order of per-app items
     private var controlItem: NSStatusItem?
     private var controlWarning = false
-    private let runningApps = RunningApps()
+    private let runningApps: RunningApps
 
-    init(store: AppStore) {
+    init(store: AppStore, runningApps: RunningApps) {
         self.store = store
+        self.runningApps = runningApps
         super.init()
     }
 
@@ -165,9 +166,7 @@ final class StatusItemController: NSObject {
         // In the warning state the icon's whole job is to fix the permission.
         if controlWarning {
             Accessibility.prompt()
-            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
-                NSWorkspace.shared.open(url)
-            }
+            Accessibility.openSettings()
             return
         }
 
@@ -219,38 +218,7 @@ final class StatusItemController: NSObject {
     }
 
     @objc private func checkForUpdates() {
-        Task { [weak self] in
-            let result = await UpdateChecker.check()
-            self?.presentUpdateResult(result)
-        }
-    }
-
-    private func presentUpdateResult(_ result: UpdateChecker.Result?) {
-        NSApp.activate(ignoringOtherApps: true)
-        let alert = NSAlert()
-
-        guard let result else {
-            alert.messageText = L.t("Couldn't check for updates")
-            alert.informativeText = L.t("Please try again later.")
-            alert.addButton(withTitle: L.t("OK"))
-            alert.runModal()
-            return
-        }
-
-        if result.hasUpdate {
-            alert.messageText = L.t("Update available")
-            alert.informativeText = "BadgeBar \(result.latest)  (\(result.current))"
-            alert.addButton(withTitle: L.t("Download"))
-            alert.addButton(withTitle: L.t("Later"))
-            if alert.runModal() == .alertFirstButtonReturn {
-                NSWorkspace.shared.open(result.url)
-            }
-        } else {
-            alert.messageText = L.t("You're up to date")
-            alert.informativeText = L.t("BadgeBar %@ is the latest version.", result.current)
-            alert.addButton(withTitle: L.t("OK"))
-            alert.runModal()
-        }
+        UpdateChecker.checkAndPresent()
     }
 
     // MARK: - Menus

@@ -58,8 +58,17 @@ echo "▸ Importing identity…"
 security import "$TMP/identity.p12" -k "$KEYCHAIN" -P "$KC_PASS" -A -T /usr/bin/codesign >/dev/null 2>&1
 security set-key-partition-list -S apple-tool:,apple: -s -k "$KC_PASS" "$KEYCHAIN" >/dev/null 2>&1
 
-# Add our keychain to the user search list, keeping the login keychain.
-security list-keychains -d user -s "$KEYCHAIN" "$HOME/Library/Keychains/login.keychain-db"
+# Add our keychain to the user search list. Keep every keychain already in
+# it (`-s` replaces the whole list, so a plain `-s ours login` would drop
+# other projects' signing keychains). build.sh does not depend on this: it
+# passes the keychain to codesign explicitly.
+CURRENT=()
+while IFS= read -r line; do
+    line="${line#"${line%%[![:space:]]*}"}"   # trim leading spaces
+    line="${line%\"}"; line="${line#\"}"     # strip quotes
+    [ -n "$line" ] && [ "$line" != "$KEYCHAIN" ] && CURRENT+=("$line")
+done < <(security list-keychains -d user)
+security list-keychains -d user -s "$KEYCHAIN" ${CURRENT[@]+"${CURRENT[@]}"}   # bash 3.2 + set -u safe
 
 echo "✓ Created signing identity: $IDENTITY"
 security find-identity -p codesigning "$KEYCHAIN" | grep "$IDENTITY" || true

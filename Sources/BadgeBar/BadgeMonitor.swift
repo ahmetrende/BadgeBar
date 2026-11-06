@@ -7,7 +7,7 @@ import Foundation
 @MainActor
 final class BadgeMonitor {
     private let store: AppStore
-    private let reader = BadgeReader()
+    private let reader: BadgeReader
     private var timer: Timer?
     private var currentInterval: TimeInterval = 0
 
@@ -24,8 +24,9 @@ final class BadgeMonitor {
     /// Called when a monitored app's badge appears or increases.
     var onNewMessage: ((MonitoredApp, String) -> Void)?
 
-    init(store: AppStore) {
+    init(store: AppStore, runningApps: RunningApps) {
         self.store = store
+        self.reader = BadgeReader(runningApps: runningApps)
     }
 
     func start() {
@@ -36,9 +37,16 @@ final class BadgeMonitor {
     private func scheduleTimer() {
         timer?.invalidate()
         currentInterval = Settings.pollInterval
-        timer = Timer.scheduledTimer(withTimeInterval: currentInterval, repeats: true) { [weak self] _ in
+        let timer = Timer(timeInterval: currentInterval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
+        // Common modes: keep polling while a menu is open or a modal alert
+        // runs (those use other run-loop modes, where a default timer stops).
+        RunLoop.main.add(timer, forMode: .common)
+        // Let the system coalesce our wakeups with other timers (energy).
+        // A badge showing up to 10% later is not noticeable.
+        timer.tolerance = currentInterval * 0.1
+        self.timer = timer
     }
 
     /// Decides whether a badge change should raise a "new message" alert.

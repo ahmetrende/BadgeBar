@@ -162,13 +162,34 @@ private struct FloatingAlertView: View {
         }
         .padding(14)
         .frame(width: 300, height: 80)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
-        .overlay(
-            RoundedRectangle(cornerRadius: 18)
-                .strokeBorder(.white.opacity(0.08))
-        )
+        .modifier(AlertBackground())
         .contentShape(Rectangle())
         .onTapGesture(perform: onTap)
+    }
+}
+
+/// Liquid Glass on macOS 26+, the frosted material on earlier systems.
+/// `glassEffect` exists only in the macOS 26+ SDK (Swift 6.2+ toolchains), so
+/// the compiler check keeps older toolchains building.
+private struct AlertBackground: ViewModifier {
+    private let shape = RoundedRectangle(cornerRadius: 18)
+
+    func body(content: Content) -> some View {
+        #if compiler(>=6.2)
+        if #available(macOS 26, *) {
+            content.glassEffect(.regular, in: shape)
+        } else {
+            material(content)
+        }
+        #else
+        material(content)
+        #endif
+    }
+
+    private func material(_ content: Content) -> some View {
+        content
+            .background(.regularMaterial, in: shape)
+            .overlay(shape.strokeBorder(.white.opacity(0.08)))
     }
 }
 

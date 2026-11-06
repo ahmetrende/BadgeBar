@@ -2,6 +2,7 @@ import AppKit
 
 /// Single cached source of app icons keyed by bundle id. NSCache evicts under
 /// memory pressure, so there's nothing to prune manually.
+@MainActor
 enum AppIcons {
     private static let cache = NSCache<NSString, NSImage>()
 

@@ -10,6 +10,7 @@ import ApplicationServices
 /// when a cached tile is stale, or when a *running* app has no cached tile yet.
 @MainActor
 final class BadgeReader {
+    private let runningApps: RunningApps
     private let statusLabelAttribute = "AXStatusLabel" as CFString
 
     /// Rate-limit walks triggered purely by a running-but-unresolved app.
@@ -19,6 +20,10 @@ final class BadgeReader {
     private var dockElement: AXUIElement?
     private var dockPID: pid_t = -1
     private var tileCache: [String: AXUIElement] = [:]   // bundleId -> Dock tile
+
+    init(runningApps: RunningApps) {
+        self.runningApps = runningApps
+    }
 
     /// Returns `[bundleId: badgeText]` for apps that currently have a badge.
     func badges(for apps: [MonitoredApp]) -> [String: String] {
@@ -45,7 +50,7 @@ final class BadgeReader {
             // Only a running app is guaranteed a live Dock tile. Don't walk the
             // whole tree hunting for an app that isn't running (it has no live
             // badge anyway) — that was a perpetual once-every-few-seconds walk.
-            if isRunning(app.bundleId) {
+            if runningApps.contains(app.bundleId) {
                 hasMissing = true
             }
         }
@@ -75,12 +80,6 @@ final class BadgeReader {
         return app.titles.lazy.compactMap { scan.byTitle[$0] }.first
     }
 
-    private func isRunning(_ bundleId: String) -> Bool {
-        NSRunningApplication
-            .runningApplications(withBundleIdentifier: bundleId)
-            .contains { !$0.isTerminated }
-    }
-
     /// Reads `AXStatusLabel`. `valid` is false only when the element itself is
     /// stale/invalid; a valid element with no badge returns `(true, nil)`.
     private func status(of element: AXUIElement) -> (valid: Bool, badge: String?) {
@@ -104,17 +103,7 @@ final class BadgeReader {
     private func walkDock() -> DockScan {
         guard let dock = currentDock() else { return DockScan() }
         var scan = DockScan()
-        collectTiles(from: dock, depth: 0, into: &scan)
-        return scan
-    }
-
-    private func collectTiles(from element: AXUIElement, depth: Int, into scan: inout DockScan) {
-        guard depth < 6 else { return }   // the Dock tree is shallow; cap as a safety net
-
-        // Only elements that support AXStatusLabel are Dock tiles.
-        var statusValue: AnyObject?
-        let support = AXUIElementCopyAttributeValue(element, statusLabelAttribute, &statusValue)
-        if support == .success || support == .noValue {
+        visitTiles(from: dock, depth: 0) { element, _ in
             if let bundleId = bundleId(of: element) {
                 scan.byBundleId[bundleId] = element
             }
@@ -122,10 +111,47 @@ final class BadgeReader {
                 scan.byTitle[title] = element
             }
         }
+        return scan
+    }
+
+    /// Calls `visit` for every Dock tile with the tile's badge text, if any.
+    private func visitTiles(from element: AXUIElement, depth: Int,
+                            _ visit: (AXUIElement, String?) -> Void) {
+        guard depth < 6 else { return }   // the Dock tree is shallow; cap as a safety net
+
+        // Only elements that support AXStatusLabel are Dock tiles.
+        var statusValue: AnyObject?
+        let support = AXUIElementCopyAttributeValue(element, statusLabelAttribute, &statusValue)
+        if support == .success || support == .noValue {
+            visit(element, statusValue as? String)
+        }
 
         for child in children(of: element) {
-            collectTiles(from: child, depth: depth + 1, into: &scan)
+            visitTiles(from: child, depth: depth + 1, visit)
         }
+    }
+
+    // MARK: - Diagnostics
+
+    /// A plain-text report of what BadgeBar can see in the Dock. Printed by
+    /// `BadgeBar --diagnose` (see main.swift) for bug reports and for checking
+    /// a new macOS release.
+    func diagnosticReport() -> String {
+        var lines = ["BadgeBar \(UpdateChecker.currentVersion) — macOS \(ProcessInfo.processInfo.operatingSystemVersionString)",
+                     "Accessibility trusted: \(AXIsProcessTrusted())"]
+        guard let dock = currentDock() else {
+            return (lines + ["Dock process: not found"]).joined(separator: "\n")
+        }
+        lines.append("Dock pid: \(dockPID)")
+        var count = 0
+        visitTiles(from: dock, depth: 0) { element, badge in
+            count += 1
+            let title = copyString(element, kAXTitleAttribute as CFString) ?? "?"
+            let id = bundleId(of: element) ?? "-"
+            lines.append("tile: \(title) | \(id) | badge: \(badge.map { "\"\($0)\"" } ?? "none")")
+        }
+        lines.append("tiles with AXStatusLabel: \(count)")
+        return lines.joined(separator: "\n")
     }
 
     /// A Dock tile often exposes the app's file URL; resolve its bundle id so we

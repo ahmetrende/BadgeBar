@@ -7,12 +7,14 @@ on:
 
 jobs:
   build-test:
-    runs-on: macos-14
+    # macos-26 ships Xcode 26 (Swift 6.2+). The package needs Swift tools 6.0
+    # and builds in Swift 6 language mode; macos-14 (Swift 5.10) cannot build it.
+    runs-on: macos-26
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Swift version
         run: swift --version
       - name: Build
-        run: swift build
+        run: swift build -c release
       - name: Test
         run: swift test
